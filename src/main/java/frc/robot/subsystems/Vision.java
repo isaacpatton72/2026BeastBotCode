@@ -5,6 +5,9 @@
 package frc.robot.subsystems;
 
 
+import java.util.function.DoubleSupplier;
+import java.util.function.Supplier;
+
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.util.sendable.SendableBuilder;
 import edu.wpi.first.wpilibj.DriverStation;
@@ -17,19 +20,21 @@ public class Vision extends SubsystemBase {
   /** Creates a new Vision. */
   
   private String name;
-  public Vision(String name, double[] config) {
+  private Supplier<Pose2d> getRobotPoseFromDrivetrain; // used as a quick means of access to the robot's pose/heading
+  public Vision(String name, double[] config, Supplier<Pose2d> getRobotPoseFromDrivetrain){
     this.name = name;
+    this.getRobotPoseFromDrivetrain = getRobotPoseFromDrivetrain;
     LimelightHelpers.setCameraPose_RobotSpace(name, config[0], config[1], config[2], config[3], config[4], config[5]);
 
     // need to run this before using MegaTag2, according to docs
     // yaw:0 is facing red alliance wall, the rest say "unnecessary" so ¯\_(ツ)_/¯
-    LimelightHelpers.SetRobotOrientation(name, 0, 0, 0, 0, 0, 0);
+    LimelightHelpers.SetRobotOrientation(name, getRobotPoseFromDrivetrain.get().getRotation().getDegrees(), 0, 0, 0, 0, 0);
 
     LimelightHelpers.setFiducial3DOffset(name,
     0.0,    // Forward offset
     0.0,    // Side offset
     0.5     // Height offset
-);
+    );
 
   }
 
@@ -40,6 +45,8 @@ public class Vision extends SubsystemBase {
     targetingAngularVelocity *= -1;
     return targetingAngularVelocity;
   }
+
+
 
   public double getDistToRPMVal(){
     return VisionConstants.distanceToRPMRatio;
@@ -70,25 +77,50 @@ public class Vision extends SubsystemBase {
     double angle = Math.toRadians(LimelightHelpers.getTY(name) + VisionConstants.aimingConfig[4]);
     double distance = (tag_height - camera_height) / Math.tan(angle);
     return (distance * VisionConstants.distanceToRPMRatio) + VisionConstants.baseRPM;
-
   }
+
+
+
+  
 
   public boolean hasValidIDs(){
     return LimelightHelpers.getTV(name);
   }
 
-  public Pose2d getPose(){
+  public Pose2d getPoseFromLimeLightInterface(){
     return LimelightHelpers.getBotPose2d(name);
   }
 
 
   /**
-   * 
-   * @return
+   * Gets MegaTag2 pose estimate for the Blue alliance.
+   * @return the MegaTag2 pose estimate, or null if no tags are visible
    */
-  public LimelightHelpers.PoseEstimate getMegaTag2(Pose2d pose){
-    LimelightHelpers.SetRobotOrientation(name, pose.getRotation().getRadians(), 0, 0, 0, 0, 0);
+    private LimelightHelpers.PoseEstimate getMegaTag2Blue() {
+    LimelightHelpers.SetRobotOrientation(name, getRobotPoseFromDrivetrain.get().getRotation().getDegrees(), 0, 0, 0, 0, 0);
     return LimelightHelpers.getBotPoseEstimate_wpiBlue_MegaTag2(name);
+  }
+
+  /**
+   * Gets MegaTag2 pose estimate for the Red alliance.
+   * @return the MegaTag2 pose estimate, or null if no tags are visible
+   */
+    private LimelightHelpers.PoseEstimate getMegaTag2Red() {
+    LimelightHelpers.SetRobotOrientation(name, getRobotPoseFromDrivetrain.get().getRotation().getDegrees(), 0, 0, 0, 0, 0);
+    return LimelightHelpers.getBotPoseEstimate_wpiRed_MegaTag2(name);
+  }
+
+  /**
+   * Gets MegaTag2 pose estimate based on the current alliance.
+   * Defaults to Blue if no alliance is selected.
+   * @return the MegaTag2 pose estimate, or null if no tags are visible
+   */
+  public LimelightHelpers.PoseEstimate getMegaTag2(){
+    var alliance = DriverStation.getAlliance();
+    if(alliance.isPresent() && alliance.get() == DriverStation.Alliance.Red){
+      return getMegaTag2Red();
+    }
+    return getMegaTag2Blue();
   }
 
   
@@ -109,12 +141,18 @@ public class Vision extends SubsystemBase {
 
     builder.addBooleanProperty("Has AprilTag", this::hasValidIDs, null);
 
-    builder.addDoubleProperty("MegaTag2/X", 
-      ()->LimelightHelpers.getBotPoseEstimate_wpiBlue_MegaTag2(name).pose.getX(), null);
-    builder.addDoubleProperty("MegaTag2/Y", 
-      ()->LimelightHelpers.getBotPoseEstimate_wpiBlue_MegaTag2(name).pose.getY(), null);
-    builder.addDoubleProperty("MegaTag2/Rotation (rad)", 
-      ()->LimelightHelpers.getBotPoseEstimate_wpiBlue_MegaTag2(name).pose.getRotation().getRadians(), null);
+    builder.addDoubleProperty("MegaTag2/X", () -> {
+      var est = getMegaTag2Blue();
+      return est != null ? est.pose.getX() : 0.0;
+    }, null);
+    builder.addDoubleProperty("MegaTag2/Y", () -> {
+      var est = getMegaTag2Blue();
+      return est != null ? est.pose.getY() : 0.0;
+    }, null);
+    builder.addDoubleProperty("MegaTag2/Rotation (rad)", () -> {
+      var est = getMegaTag2Blue();
+      return est != null ? est.pose.getRotation().getRadians() : 0.0;
+    }, null);
 
     builder.addDoubleProperty("Pose/X", ()->LimelightHelpers.getBotPose2d(name).getX(), null);
     builder.addDoubleProperty("Pose/Y", ()->LimelightHelpers.getBotPose2d(name).getY(), null);
